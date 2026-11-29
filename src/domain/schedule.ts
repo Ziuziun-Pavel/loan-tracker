@@ -1,4 +1,4 @@
-import { firstPaymentDate, isISODate, paymentDateByIndex, toISODate } from './dates';
+import { firstPaymentDate, isISODate, parseISODate, paymentDateByIndex, toISODate } from './dates';
 import type { EarlyRepayment, EarlyStrategy, LoanForecast, LoanTerms, ScheduleEntry } from './types';
 
 const MAX_EXTRA_MONTHS = 36;
@@ -54,7 +54,15 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
   const paymentDay = Math.min(31, Math.max(1, Math.trunc(terms.paymentDay) || 1));
   const annualRate = Number.isFinite(terms.annualRatePercent) ? Math.max(0, terms.annualRatePercent) : 0;
   const monthlyRate = annualRate / 100 / 12;
-  const first = firstPaymentDate(terms.startDate, paymentDay);
+  const graceMonths = Math.max(0, Math.min(termMonths - 1, Math.trunc(terms.interestOnlyMonths ?? 0)));
+  const graceAnnual = Number.isFinite(terms.interestOnlyAnnualRatePercent)
+    ? Math.max(0, terms.interestOnlyAnnualRatePercent ?? 0)
+    : annualRate;
+  const graceMonthly = graceAnnual / 100 / 12;
+  const amortizingMonths = Math.max(1, termMonths - graceMonths);
+  const first = terms.firstInstallment && isISODate(terms.firstInstallment)
+    ? parseISODate(terms.firstInstallment)
+    : firstPaymentDate(terms.startDate, paymentDay);
 
   const earlyQueue = terms.earlyRepayments
     .filter((item) => item.amount > 0 && isISODate(item.date) && item.date >= terms.startDate)
@@ -62,9 +70,9 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   let balance = principalKopeks;
-  let contractMonthsLeft = termMonths;
-  let paymentKopeks = terms.paymentKind === 'annuity' ? annuityKopeks(balance, monthlyRate, termMonths) : 0;
-  let principalSlice = terms.paymentKind === 'differentiated' ? Math.floor(balance / termMonths) : 0;
+  let contractMonthsLeft = amortizingMonths;
+  let paymentKopeks = terms.paymentKind === 'annuity' ? annuityKopeks(balance, monthlyRate, amortizingMonths) : 0;
+  let principalSlice = terms.paymentKind === 'differentiated' ? Math.floor(balance / amortizingMonths) : 0;
   let earlyIndex = 0;
   const entries: ScheduleEntry[] = [];
 
@@ -108,19 +116,33 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
 
     if (balance <= 0) break;
 
-    const interest = interestKopeks(balance, monthlyRate);
+    const inGrace = installmentIndex < graceMonths;
+    const bridge = !inGrace && installmentIndex === graceMonths ? terms.firstAnnuity : undefined;
+    let interest: number;
     let principalPart: number;
-    if (contractMonthsLeft <= 1) {
-      principalPart = balance;
-    } else if (terms.paymentKind === 'annuity') {
-      principalPart = Math.min(balance, Math.max(0, paymentKopeks - interest));
-      if (principalPart === 0) principalPart = balance;
+    if (inGrace) {
+      interest = installmentIndex === 0 && terms.firstInterest != null
+        ? rubToKopeks(terms.firstInterest)
+        : interestKopeks(balance, graceMonthly);
+      principalPart = 0;
+    } else if (bridge) {
+      interest = rubToKopeks(bridge.interest);
+      principalPart = Math.min(balance, rubToKopeks(bridge.principal));
+      balance -= principalPart;
+      contractMonthsLeft -= 1;
     } else {
-      principalPart = Math.min(balance, Math.max(1, principalSlice));
+      interest = interestKopeks(balance, monthlyRate);
+      if (contractMonthsLeft <= 1) {
+        principalPart = balance;
+      } else if (terms.paymentKind === 'annuity') {
+        principalPart = Math.min(balance, Math.max(0, paymentKopeks - interest));
+        if (principalPart === 0) principalPart = balance;
+      } else {
+        principalPart = Math.min(balance, Math.max(1, principalSlice));
+      }
+      balance -= principalPart;
+      contractMonthsLeft -= 1;
     }
-
-    balance -= principalPart;
-    contractMonthsLeft -= 1;
     installmentIndex += 1;
 
     entries.push({

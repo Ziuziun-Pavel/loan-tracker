@@ -17,6 +17,15 @@ export interface LoanTerms {
   paymentDay: number;
   paymentKind: PaymentKind;
   earlyRepayments: EarlyRepayment[];
+  /** Use this date for the first installment when the bank skips the issue month. */
+  firstInstallment?: string;
+  /** Opening payments that cover interest only, before the annuity starts. */
+  interestOnlyMonths?: number;
+  interestOnlyAnnualRatePercent?: number;
+  /** Interest charged on the first of those payments, when the month is incomplete. */
+  firstInterest?: number;
+  /** First amortizing installment, when the bank charges a partial month before the regular annuity. */
+  firstAnnuity?: { interest: number; principal: number };
 }
 
 export interface Loan extends LoanTerms {

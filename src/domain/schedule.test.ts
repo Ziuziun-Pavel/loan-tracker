@@ -124,4 +124,27 @@ assert.equal(principalKopeks(terms({
   earlyRepayments: [{ id: 'e1', date: '2026-01-05', amount: 10_000, strategy: 'reduce_payment' }],
 }), '2026-01-01'), 10_000_000);
 
+const apartment = buildSchedule(
+  terms({
+    principal: 150_000,
+    annualRatePercent: 15.4,
+    termMonths: 239,
+    startDate: '2024-10-03',
+    paymentDay: 31,
+    firstInstallment: '2024-11-30',
+    interestOnlyMonths: 12,
+    interestOnlyAnnualRatePercent: 6,
+    firstInterest: 675,
+    firstAnnuity: { interest: 1807.5, principal: 137.13 },
+  }),
+  '2026-11-29',
+);
+assert.equal(apartment.entries[0]?.date, '2024-11-30');
+assert.equal(apartment.entries[0]?.amount, 675);
+assert.equal(apartment.entries[12]?.date, '2025-11-30');
+assert.equal(apartment.entries[12]?.amount, 1944.63);
+assert.equal(apartment.nextPayment?.date, '2026-11-30');
+assert.equal(apartment.nextPayment?.amount, 2037.73);
+assert.equal(apartment.payoffDate, '2044-09-30');
+
 console.log('schedule tests passed');
