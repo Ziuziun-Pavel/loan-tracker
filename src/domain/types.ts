@@ -26,6 +26,15 @@ export interface Loan extends LoanTerms {
   remindOnPaymentDay: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Contract amount, when the schedule itself starts from today's balance. */
+  originalPrincipal?: number;
+  /** When the contract was signed, if the schedule starts later. */
+  issuedOn?: string;
+  /** Payoff date written in the contract. */
+  contractEnd?: string;
+  /** Next installment the bank actually asks for. */
+  bankNextPayment?: number;
+  note?: string;
 }
 
 export type LoanDraft = Omit<Loan, 'id' | 'createdAt' | 'updatedAt' | 'earlyRepayments'>;

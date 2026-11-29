@@ -28,12 +28,11 @@ export function plural(value: number, one: string, few: string, many: string): s
 export function formatMoney(value: number): string {
   const kopeks = Math.round(value * 100);
   const hasCents = Math.abs(kopeks % 100) !== 0;
-  return new Intl.NumberFormat('ru-RU', {
-    style: 'currency',
-    currency: 'RUB',
+  const amount = new Intl.NumberFormat('ru-RU', {
     minimumFractionDigits: hasCents ? 2 : 0,
     maximumFractionDigits: hasCents ? 2 : 0,
   }).format(kopeks / 100);
+  return `${amount} Br`;
 }
 
 export function formatPercent(value: number): string {

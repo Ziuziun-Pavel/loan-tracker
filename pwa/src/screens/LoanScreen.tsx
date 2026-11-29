@@ -14,7 +14,8 @@ import {
   paymentKindLabel,
   plural,
 } from '@domain/format';
-import { buildSchedule } from '@domain/schedule';
+import { BalanceChart, PaymentChart } from '../charts';
+import { balanceSeries, loanColor, paymentMix, presentLoan } from '../present';
 import { deleteEarly, useLoans } from '../store';
 
 export function LoanScreen() {
@@ -22,13 +23,18 @@ export function LoanScreen() {
   const navigate = useNavigate();
   const loan = useLoans().find((item) => item.id === id);
   const [mode, setMode] = useState<'upcoming' | 'history'>('upcoming');
+  const [showAll, setShowAll] = useState(false);
   if (!loan) return <p className="hint">Кредит не найден</p>;
 
   const today = todayISO();
-  const forecast = buildSchedule(loan, today);
+  const view = presentLoan(loan, today);
+  const forecast = view.forecast;
   const rows = mode === 'upcoming'
     ? forecast.entries.filter((entry) => entry.date >= today)
     : forecast.entries.filter((entry) => entry.date < today).reverse();
+  const visible = showAll ? rows : rows.slice(0, 6);
+  const bankDiffers = loan.bankNextPayment != null && view.calculatedNext != null
+    && Math.abs(loan.bankNextPayment - view.calculatedNext) >= 1;
 
   return (
     <>
@@ -39,27 +45,49 @@ export function LoanScreen() {
       </header>
 
       <p className="eyebrow">{paymentKindLabel(loan.paymentKind)} · {formatPercent(loan.annualRatePercent)}</p>
-      <p className="figure">{formatMoney(forecast.balance)}</p>
+      <p className="figure">{formatMoney(view.balance)}</p>
       <p className="sub">{forecast.closed ? 'Закрыт' : `Ещё ${formatMonths(forecast.monthsLeft)}`}</p>
-      <div className="track"><span style={{ width: `${Math.round(forecast.progress * 100)}%` }} /></div>
-      <p className="hint">Выплачено {formatMoney(loan.principal - forecast.balance)} из {formatMoney(loan.principal)}</p>
+      <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(loan.id) }} /></div>
+      {loan.originalPrincipal ? (
+        <p className="hint">Выплачено {formatMoney(view.paid)} из {formatMoney(view.origin)}</p>
+      ) : (
+        <p className="hint">Остаток основного долга по банку</p>
+      )}
 
-      {forecast.nextPayment ? (
+      {view.nextDate && view.nextAmount != null ? (
         <section className="highlight">
           <p className="label">Следующий платёж</p>
-          <p className="sum">{formatMoney(forecast.nextPayment.amount)}</p>
-          <p className="meta">{formatFullDate(forecast.nextPayment.date)} · {formatDaysUntil(today, forecast.nextPayment.date)}</p>
-          <p className="meta">проценты {formatMoney(forecast.nextPayment.interest)} · долг {formatMoney(forecast.nextPayment.principalPart)}</p>
+          <p className="sum">{formatMoney(view.nextAmount)}</p>
+          <p className="meta">{formatFullDate(view.nextDate)} · {formatDaysUntil(today, view.nextDate)}</p>
+          {forecast.nextPayment && !bankDiffers ? (
+            <p className="meta">проценты {formatMoney(forecast.nextPayment.interest)} · долг {formatMoney(forecast.nextPayment.principalPart)}</p>
+          ) : null}
+          {bankDiffers && view.calculatedNext != null ? (
+            <p className="meta">По ставке {formatPercent(loan.annualRatePercent)} до конца срока выходит {formatMoney(view.calculatedNext)}</p>
+          ) : null}
         </section>
       ) : null}
+
+      <section className="panel">
+        <h2>Как убывает долг</h2>
+        <BalanceChart values={balanceSeries(view, today)} color={loanColor(loan.id)} />
+      </section>
+      <section className="panel">
+        <h2>Из чего платёж</h2>
+        <p className="hint">Зелёный — погашение долга, оранжевый — проценты.</p>
+        <PaymentChart rows={paymentMix(view, today)} />
+      </section>
 
       <div className="group">
         {forecast.payoffDate && !forecast.closed ? (
           <div className="fact"><span>Закрытие</span><b>{formatInMonth(forecast.payoffDate)}</b></div>
         ) : null}
-        <div className="fact"><span>Переплата</span><b>{formatMoney(forecast.overpayment)}</b></div>
-        <div className="fact"><span>День платежа</span><b>{loan.paymentDay}</b></div>
+        {loan.issuedOn ? <div className="fact"><span>Оформлен</span><b>{formatInMonth(loan.issuedOn)}</b></div> : null}
+        {loan.contractEnd ? <div className="fact"><span>По договору до</span><b>{formatInMonth(loan.contractEnd)}</b></div> : null}
+        <div className="fact"><span>Переплата впереди</span><b>{formatMoney(forecast.entries.filter((entry) => entry.date >= today).reduce((sum, entry) => sum + entry.interest, 0))}</b></div>
+        <div className="fact"><span>День платежа</span><b>{loan.paymentDay === 31 ? 'последний' : loan.paymentDay}</b></div>
         <div className="fact"><span>Напоминание</span><b>{reminderText(loan.remindDaysBefore, loan.remindOnPaymentDay)}</b></div>
+        {loan.note ? <p className="note-block">{loan.note}</p> : null}
         <Link className="row-link" to={`/loan/${loan.id}/early`}>Досрочное погашение <span>›</span></Link>
         {[...loan.earlyRepayments].sort((a, b) => (a.date < b.date ? -1 : 1)).map((item) => (
           <div className="line" key={item.id}>
@@ -78,7 +106,7 @@ export function LoanScreen() {
       </div>
       <div className="list">
         {rows.length === 0 ? <p className="hint" style={{ padding: 16 }}>{mode === 'history' ? 'Прошедших платежей нет' : 'Платежей больше нет'}</p> : null}
-        {rows.map((entry) => (
+        {visible.map((entry) => (
           <div className="line pay" key={entry.id}>
             <div>
               <strong>
@@ -96,6 +124,11 @@ export function LoanScreen() {
           </div>
         ))}
       </div>
+      {rows.length > 6 ? (
+        <button className="text-btn more-rows" type="button" onClick={() => setShowAll((value) => !value)}>
+          {showAll ? 'Свернуть график' : `Весь график · ${rows.length}`}
+        </button>
+      ) : null}
     </>
   );
 }

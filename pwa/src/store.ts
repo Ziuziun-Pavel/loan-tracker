@@ -2,8 +2,9 @@ import { useSyncExternalStore } from 'react';
 
 import { createId } from '../../src/id';
 import type { EarlyRepayment, Loan, LoanDraft } from '@domain/types';
+import { starterLoans } from './seed';
 
-const KEY = 'loans.v1';
+const KEY = 'loans.v2';
 
 function isLoan(value: unknown): value is Loan {
   if (!value || typeof value !== 'object') return false;
@@ -19,7 +20,13 @@ function isLoan(value: unknown): value is Loan {
 
 function read(): Loan[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const raw = localStorage.getItem(KEY);
+    if (raw == null) {
+      const seed = starterLoans();
+      localStorage.setItem(KEY, JSON.stringify(seed));
+      return seed;
+    }
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(isLoan);
   } catch {
