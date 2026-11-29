@@ -98,15 +98,8 @@ export function PayScreen() {
           <span>Обязательный платёж</span>
           <input inputMode="decimal" value={requiredText} onChange={(event) => setRequiredText(event.target.value)} />
         </label>
-        <p className="hint field-note">
-          {loan.minimumPayment != null && Math.abs(loan.minimumPayment - due.amount) >= 1
-            ? `По графику в этом месяце ${formatMoney(due.amount)}. Минимум банка — ${formatMoney(loan.minimumPayment)}.`
-            : `По графику в этом месяце ${formatMoney(due.amount)}.`}
-        </p>
-        {Math.abs((required ?? due.amount) - due.amount) >= 1 ? (
-          <button className="text-btn align-start" type="button" onClick={() => setRequiredText(moneyInput(due.amount))}>
-            Подставить платёж по графику
-          </button>
+        {loan.minimumPayment == null ? (
+          <p className="hint field-note">По графику в этом месяце {formatMoney(due.amount)}.</p>
         ) : null}
         <label className="field">
           <span>Внесено всего</span>

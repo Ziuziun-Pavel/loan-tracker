@@ -64,9 +64,6 @@ export function LoanScreen() {
           {forecast.nextPayment && !bankDiffers && forecast.nextPayment.interest <= forecast.nextPayment.amount + 0.009 ? (
             <p className="meta">проценты {formatMoney(forecast.nextPayment.interest)} · долг {formatMoney(forecast.nextPayment.principalPart)}</p>
           ) : null}
-          {bankDiffers && view.calculatedNext != null ? (
-            <p className="meta">По ставке {formatPercent(loan.annualRatePercent)} до конца срока выходит {formatMoney(view.calculatedNext)}</p>
-          ) : null}
           {forecast.closed ? null : <Link className="pay-link" to={`/loan/${loan.id}/pay`}>Внести платёж</Link>}
         </section>
       ) : null}
