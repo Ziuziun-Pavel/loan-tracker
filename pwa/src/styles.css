@@ -133,6 +133,29 @@ a { color: inherit; text-decoration: none; }
 }
 .loan { display: block; padding: 16px; }
 .loan-body { display: block; }
+.ring-row { display: flex; gap: 14px; align-items: center; }
+.ring-copy { min-width: 0; flex: 1; }
+.ring-copy .amount { display: block; margin-top: 2px; font-size: 20px; }
+.ring-copy .hint, .ring-copy .meta { margin-top: 2px; }
+.ring {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: conic-gradient(var(--ring) var(--p), #d7e4dd 0);
+}
+.ring b {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: white;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 750;
+}
 .pay-link {
   display: block;
   margin-top: 12px;

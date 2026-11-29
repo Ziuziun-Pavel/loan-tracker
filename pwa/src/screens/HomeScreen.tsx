@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { buildPaymentsCalendar, calendarEventCount } from '@domain/calendar';
 import { todayISO } from '@domain/dates';
 import { formatDaysUntil, formatFullDate, formatMoney, plural } from '@domain/format';
-import { PaymentChart, ShareBar } from '../charts';
+import { ShareBar } from '../charts';
 import { pickTextFile, shareTextFile } from '../files';
 import { loanColor, presentLoan, termCaption } from '../present';
 import { parseBackup, replaceLoans, useLoans } from '../store';
@@ -64,8 +64,6 @@ export function HomeScreen() {
     }
   };
 
-  const yearPayments = paymentYear(views, today);
-
   return (
     <>
       <header className="top">
@@ -110,18 +108,24 @@ export function HomeScreen() {
           <div className="list">
             {views.map((view) => (
               <article className="loan" key={view.loan.id}>
-                <Link className="loan-body" to={`/loan/${view.loan.id}`}>
-                  <div className="loan-top">
-                    <strong>{view.loan.name}</strong>
-                    <span className="amount">{formatMoney(view.balance)}</span>
+                <Link className="loan-body ring-row" to={`/loan/${view.loan.id}`}>
+                  <div
+                    className="ring"
+                    style={{ ['--ring' as string]: loanColor(view.loan.id), ['--p' as string]: `${Math.round(view.progress * 100)}%` }}
+                    aria-label={`Выплачено ${Math.round(view.progress * 100)} процентов`}
+                  >
+                    <b>{Math.round(view.progress * 100)}%</b>
                   </div>
-                  <p className="hint">{termCaption(view.forecast)}</p>
-                  <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(view.loan.id) }} /></div>
-                  {view.nextDate && view.nextAmount != null ? (
-                    <p className="meta">{formatShort(view.nextDate)} · {formatMoney(view.nextAmount)}</p>
-                  ) : (
-                    <p className="meta">Платежей больше нет</p>
-                  )}
+                  <div className="ring-copy">
+                    <strong>{view.loan.name}</strong>
+                    <p className="amount">{formatMoney(view.balance)}</p>
+                    <p className="hint">{termCaption(view.forecast)}</p>
+                    {view.nextDate && view.nextAmount != null ? (
+                      <p className="meta">{formatShort(view.nextDate)} · {formatMoney(view.nextAmount)}</p>
+                    ) : (
+                      <p className="meta">Платежей больше нет</p>
+                    )}
+                  </div>
                 </Link>
                 {view.forecast.closed ? null : (
                   <Link className="pay-link" to={`/loan/${view.loan.id}/pay`}>Внести платёж</Link>
@@ -129,14 +133,6 @@ export function HomeScreen() {
               </article>
             ))}
           </div>
-
-          {yearPayments.length > 0 ? (
-            <section className="panel">
-              <h2>Платежи по месяцам</h2>
-              <p className="hint">Оранжевый — проценты, зелёный — долг. Ближайшие восемь месяцев.</p>
-              <PaymentChart rows={yearPayments} />
-            </section>
-          ) : null}
         </>
       )}
 
@@ -157,26 +153,4 @@ export function HomeScreen() {
 
 function formatShort(iso: string): string {
   return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`));
-}
-
-function paymentYear(views: ReturnType<typeof presentLoan>[], today: string) {
-  const buckets = new Map<string, { label: string; interest: number; principal: number }>();
-  for (const view of views) {
-    for (const entry of view.forecast.entries) {
-      if (entry.type !== 'installment' || entry.date < today) continue;
-      const key = entry.date.slice(0, 7);
-      const current = buckets.get(key) ?? {
-        label: new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(new Date(`${entry.date}T00:00:00`)).replace('.', ''),
-        interest: 0,
-        principal: 0,
-      };
-      current.interest += entry.interest;
-      current.principal += entry.principalPart;
-      buckets.set(key, current);
-    }
-  }
-  return [...buckets.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(0, 8)
-    .map(([, row]) => row);
 }
