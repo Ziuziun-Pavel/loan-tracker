@@ -170,6 +170,23 @@ assert.equal(kitchen.nextPayment?.amount, 391.2);
 assert.equal(kitchen.balance, 9000);
 assert.equal(kitchen.payoffDate, '2028-11-30');
 
+const kitchenNow = buildSchedule(
+  terms({
+    principal: 8943.37,
+    annualRatePercent: 4,
+    termMonths: 25,
+    startDate: '2026-11-29',
+    paymentDay: 31,
+    paymentKind: 'differentiated',
+    firstInstallment: '2026-11-30',
+    fixedInstallment: 334.43,
+  }),
+  '2026-11-29',
+);
+assert.equal(kitchenNow.nextPayment?.amount, 334.43);
+assert.equal(kitchenNow.nextPayment?.date, '2026-11-30');
+assert.equal(kitchenNow.payoffDate, '2029-03-31');
+
 const apartmentNow = buildSchedule(
   terms({
     principal: 111161.7,

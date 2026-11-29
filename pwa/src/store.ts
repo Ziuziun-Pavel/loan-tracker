@@ -5,7 +5,7 @@ import { buildSchedule } from '@domain/schedule';
 import type { EarlyRepayment, Loan, LoanDraft } from '@domain/types';
 import { starterLoans } from './seed';
 
-const KEY = 'loans.v8';
+const KEY = 'loans.v9';
 
 function isLoan(value: unknown): value is Loan {
   if (!value || typeof value !== 'object') return false;
