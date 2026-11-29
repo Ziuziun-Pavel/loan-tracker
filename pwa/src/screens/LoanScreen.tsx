@@ -80,7 +80,7 @@ export function LoanScreen() {
 
       <div className="group">
         {forecast.payoffDate && !forecast.closed ? (
-          <div className="fact"><span>Закрытие</span><b>{formatInMonth(forecast.payoffDate)}</b></div>
+          <div className="fact"><span>Реальный срок</span><b>{formatInMonth(forecast.payoffDate)}</b></div>
         ) : null}
         {loan.issuedOn ? <div className="fact"><span>Оформлен</span><b>{formatInMonth(loan.issuedOn)}</b></div> : null}
         {loan.contractEnd ? <div className="fact"><span>По договору до</span><b>{formatInMonth(loan.contractEnd)}</b></div> : null}

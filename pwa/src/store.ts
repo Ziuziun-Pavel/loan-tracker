@@ -4,7 +4,7 @@ import { createId } from '../../src/id';
 import type { EarlyRepayment, Loan, LoanDraft } from '@domain/types';
 import { starterLoans } from './seed';
 
-const KEY = 'loans.v2';
+const KEY = 'loans.v3';
 
 function isLoan(value: unknown): value is Loan {
   if (!value || typeof value !== 'object') return false;
