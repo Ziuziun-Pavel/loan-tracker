@@ -16,7 +16,7 @@ import {
 } from '@domain/format';
 import { BalanceChart, PaymentChart } from '../charts';
 import { balanceSeries, loanColor, paymentMix, presentLoan } from '../present';
-import { deleteEarly, useLoans } from '../store';
+import { deleteEarly, deletePayment, useLoans } from '../store';
 
 export function LoanScreen() {
   const { id } = useParams();
@@ -65,6 +65,7 @@ export function LoanScreen() {
           {bankDiffers && view.calculatedNext != null ? (
             <p className="meta">По ставке {formatPercent(loan.annualRatePercent)} до конца срока выходит {formatMoney(view.calculatedNext)}</p>
           ) : null}
+          {forecast.closed ? null : <Link className="pay-link" to={`/loan/${loan.id}/pay`}>Внести платёж</Link>}
         </section>
       ) : null}
 
@@ -88,8 +89,21 @@ export function LoanScreen() {
         <div className="fact"><span>День платежа</span><b>{loan.paymentDay === 31 ? 'последний' : loan.paymentDay}</b></div>
         <div className="fact"><span>Напоминание</span><b>{reminderText(loan.remindDaysBefore, loan.remindOnPaymentDay)}</b></div>
         {loan.note ? <p className="note-block">{loan.note}</p> : null}
-        <Link className="row-link" to={`/loan/${loan.id}/early`}>Досрочное погашение <span>›</span></Link>
-        {[...loan.earlyRepayments].sort((a, b) => (a.date < b.date ? -1 : 1)).map((item) => (
+        <Link className="row-link" to={`/loan/${loan.id}/pay`}>Внести ежемесячный платёж <span>›</span></Link>
+        <Link className="row-link" to={`/loan/${loan.id}/early`}>Крупное досрочное <span>›</span></Link>
+        {(loan.payments ?? []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)).map((item) => (
+          <div className="line" key={item.id}>
+            <div>
+              <strong>{formatShortDate(item.date)} · внесено {formatMoney(item.paid)}</strong>
+              <p className="hint">
+                обязательный {formatMoney(item.required)}
+                {item.paid - item.required > 0.009 ? ` · досрочно ${formatMoney(item.paid - item.required)}` : ''}
+              </p>
+            </div>
+            <button className="ghost" type="button" onClick={() => deletePayment(loan.id, item.id)}>Удалить</button>
+          </div>
+        ))}
+        {[...loan.earlyRepayments].filter((item) => !(loan.payments ?? []).some((payment) => payment.id === item.id)).sort((a, b) => (a.date < b.date ? -1 : 1)).map((item) => (
           <div className="line" key={item.id}>
             <div>
               <strong>{formatShortDate(item.date)} · {formatMoney(item.amount)}</strong>

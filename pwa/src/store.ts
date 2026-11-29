@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
 import { createId } from '../../src/id';
+import { buildSchedule } from '@domain/schedule';
 import type { EarlyRepayment, Loan, LoanDraft } from '@domain/types';
 import { starterLoans } from './seed';
 
-const KEY = 'loans.v6';
+const KEY = 'loans.v7';
 
 function isLoan(value: unknown): value is Loan {
   if (!value || typeof value !== 'object') return false;
@@ -92,6 +93,53 @@ export function addEarly(loanId: string, repayment: EarlyRepayment) {
     loans.map((loan) =>
       loan.id === loanId
         ? { ...loan, earlyRepayments: [...loan.earlyRepayments, repayment], updatedAt: new Date().toISOString() }
+        : loan,
+    ),
+  );
+}
+
+export function recordPayment(
+  loanId: string,
+  input: { date: string; required: number; paid: number },
+  today: string,
+) {
+  commit(
+    loans.map((loan) => {
+      if (loan.id !== loanId) return loan;
+      const id = `monthly-${input.date}`;
+      const base = { ...loan, earlyRepayments: loan.earlyRepayments.filter((item) => item.id !== id) };
+      const scheduled = buildSchedule(base, today).nextPayment?.amount ?? input.required;
+      const above = Math.round((input.paid - scheduled) * 100) / 100;
+      const payments = [
+        ...(loan.payments ?? []).filter((item) => item.date !== input.date),
+        { id, date: input.date, required: input.required, paid: input.paid },
+      ];
+      const earlyRepayments = loan.earlyRepayments.filter((item) => item.id !== id);
+      if (above > 0) {
+        earlyRepayments.push({ id, date: input.date, amount: above, strategy: 'reduce_term' });
+      }
+      const minimumPayment = Math.abs(input.required - scheduled) >= 1 ? input.required : undefined;
+      return {
+        ...loan,
+        payments,
+        earlyRepayments,
+        minimumPayment,
+        updatedAt: new Date().toISOString(),
+      };
+    }),
+  );
+}
+
+export function deletePayment(loanId: string, paymentId: string) {
+  commit(
+    loans.map((loan) =>
+      loan.id === loanId
+        ? {
+            ...loan,
+            payments: (loan.payments ?? []).filter((item) => item.id !== paymentId),
+            earlyRepayments: loan.earlyRepayments.filter((item) => item.id !== paymentId),
+            updatedAt: new Date().toISOString(),
+          }
         : loan,
     ),
   );

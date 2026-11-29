@@ -9,6 +9,14 @@ export interface EarlyRepayment {
   strategy: EarlyStrategy;
 }
 
+/** One month: the required installment and the amount that actually left the account. */
+export interface MonthlyPayment {
+  id: string;
+  date: string;
+  required: number;
+  paid: number;
+}
+
 export interface LoanTerms {
   principal: number;
   annualRatePercent: number;
@@ -45,6 +53,10 @@ export interface Loan extends LoanTerms {
   contractEnd?: string;
   /** Next installment the bank actually asks for. */
   bankNextPayment?: number;
+  /** Obligatory payment the bank accepts. The schedule can still expect a larger installment. */
+  minimumPayment?: number;
+  /** What was actually transferred each month. */
+  payments?: MonthlyPayment[];
   note?: string;
 }
 

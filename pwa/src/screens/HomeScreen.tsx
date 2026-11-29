@@ -109,19 +109,24 @@ export function HomeScreen() {
 
           <div className="list">
             {views.map((view) => (
-              <Link className="loan" key={view.loan.id} to={`/loan/${view.loan.id}`}>
-                <div className="loan-top">
-                  <strong>{view.loan.name}</strong>
-                  <span className="amount">{formatMoney(view.balance)}</span>
-                </div>
-                <p className="hint">{view.forecast.closed ? 'Закрыт' : `Ещё ${formatMonths(view.forecast.monthsLeft)}`}</p>
-                <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(view.loan.id) }} /></div>
-                {view.nextDate && view.nextAmount != null ? (
-                  <p className="meta">{formatShort(view.nextDate)} · {formatMoney(view.nextAmount)}</p>
-                ) : (
-                  <p className="meta">Платежей больше нет</p>
+              <article className="loan" key={view.loan.id}>
+                <Link className="loan-body" to={`/loan/${view.loan.id}`}>
+                  <div className="loan-top">
+                    <strong>{view.loan.name}</strong>
+                    <span className="amount">{formatMoney(view.balance)}</span>
+                  </div>
+                  <p className="hint">{view.forecast.closed ? 'Закрыт' : `Ещё ${formatMonths(view.forecast.monthsLeft)}`}</p>
+                  <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(view.loan.id) }} /></div>
+                  {view.nextDate && view.nextAmount != null ? (
+                    <p className="meta">{formatShort(view.nextDate)} · {formatMoney(view.nextAmount)}</p>
+                  ) : (
+                    <p className="meta">Платежей больше нет</p>
+                  )}
+                </Link>
+                {view.forecast.closed ? null : (
+                  <Link className="pay-link" to={`/loan/${view.loan.id}/pay`}>Внести платёж</Link>
                 )}
-              </Link>
+              </article>
             ))}
           </div>
 
