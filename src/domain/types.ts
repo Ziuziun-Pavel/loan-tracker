@@ -26,6 +26,8 @@ export interface LoanTerms {
   firstInterest?: number;
   /** First amortizing installment, when the bank charges a partial month before the regular annuity. */
   firstAnnuity?: { interest: number; principal: number };
+  /** Charge interest on the balance from before the previous principal payment. */
+  interestLagPayments?: number;
 }
 
 export interface Loan extends LoanTerms {

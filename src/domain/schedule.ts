@@ -104,6 +104,7 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
   };
 
   let installmentIndex = 0;
+  let priorPrincipal = 0;
   const maxInstallments = termMonths + MAX_EXTRA_MONTHS;
 
   while (balance > 0 && installmentIndex < maxInstallments) {
@@ -131,7 +132,10 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
       balance -= principalPart;
       contractMonthsLeft -= 1;
     } else {
-      interest = interestKopeks(balance, monthlyRate);
+      const interestBase = balance + (terms.interestLagPayments ? priorPrincipal : 0);
+      interest = installmentIndex === 0 && terms.firstInterest != null
+        ? rubToKopeks(terms.firstInterest)
+        : interestKopeks(interestBase, monthlyRate);
       if (contractMonthsLeft <= 1) {
         principalPart = balance;
       } else if (terms.paymentKind === 'annuity') {
@@ -142,6 +146,7 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
       }
       balance -= principalPart;
       contractMonthsLeft -= 1;
+      priorPrincipal = principalPart;
     }
     installmentIndex += 1;
 
