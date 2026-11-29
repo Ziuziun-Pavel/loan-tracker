@@ -1,0 +1,22 @@
+import { HashRouter, Route, Routes } from 'react-router-dom';
+
+import { EarlyScreen } from './screens/EarlyScreen';
+import { HomeScreen } from './screens/HomeScreen';
+import { LoanFormScreen } from './screens/LoanFormScreen';
+import { LoanScreen } from './screens/LoanScreen';
+
+export function App() {
+  return (
+    <HashRouter>
+      <main className="app">
+        <Routes>
+          <Route path="/" element={<HomeScreen />} />
+          <Route path="/new" element={<LoanFormScreen />} />
+          <Route path="/loan/:id" element={<LoanScreen />} />
+          <Route path="/loan/:id/edit" element={<LoanFormScreen />} />
+          <Route path="/loan/:id/early" element={<EarlyScreen />} />
+        </Routes>
+      </main>
+    </HashRouter>
+  );
+}
