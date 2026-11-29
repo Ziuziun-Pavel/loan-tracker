@@ -36,6 +36,8 @@ export interface LoanTerms {
   firstAnnuity?: { interest: number; principal: number };
   /** Charge interest on the balance from before the previous principal payment. */
   interestLagPayments?: number;
+  /** Bank installment that stays the same. It is not replaced by a calculated annuity. */
+  fixedInstallment?: number;
 }
 
 export interface Loan extends LoanTerms {

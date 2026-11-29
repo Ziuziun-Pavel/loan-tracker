@@ -1,5 +1,12 @@
+import { formatMonths } from '@domain/format';
 import { buildSchedule } from '@domain/schedule';
 import type { Loan, LoanForecast } from '@domain/types';
+
+export function termCaption(forecast: LoanForecast): string {
+  if (forecast.closed) return 'Закрыт';
+  if (!forecast.payoffDate) return 'Долг при этом платеже растёт';
+  return `Ещё ${formatMonths(forecast.monthsLeft)}`;
+}
 
 export interface LoanView {
   loan: Loan;

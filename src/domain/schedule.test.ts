@@ -170,4 +170,24 @@ assert.equal(kitchen.nextPayment?.amount, 391.2);
 assert.equal(kitchen.balance, 9000);
 assert.equal(kitchen.payoffDate, '2028-11-30');
 
+const apartmentNow = buildSchedule(
+  terms({
+    principal: 111161.7,
+    annualRatePercent: 15.4,
+    termMonths: 94,
+    startDate: '2026-11-29',
+    paymentDay: 31,
+    paymentKind: 'annuity',
+    firstInstallment: '2026-11-30',
+    fixedInstallment: 1408.14,
+  }),
+  '2026-11-29',
+);
+assert.equal(apartmentNow.nextPayment?.date, '2026-11-30');
+assert.equal(apartmentNow.nextPayment?.amount, 1408.14);
+assert.ok((apartmentNow.nextPayment?.interest ?? 0) > 1408.14);
+assert.equal(apartmentNow.payoffDate, null);
+assert.ok(apartmentNow.entries[0].balanceAfter > 111161.7);
+assert.ok(apartmentNow.entries.every((entry) => entry.type !== 'installment' || entry.amount <= 1408.14));
+
 console.log('schedule tests passed');

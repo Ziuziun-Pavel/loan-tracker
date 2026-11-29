@@ -71,12 +71,16 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
 
   let balance = principalKopeks;
   let contractMonthsLeft = amortizingMonths;
-  let paymentKopeks = terms.paymentKind === 'annuity' ? annuityKopeks(balance, monthlyRate, amortizingMonths) : 0;
+  const fixedKopeks = terms.fixedInstallment != null && terms.fixedInstallment > 0
+    ? rubToKopeks(terms.fixedInstallment)
+    : null;
+  let paymentKopeks = fixedKopeks ?? (terms.paymentKind === 'annuity' ? annuityKopeks(balance, monthlyRate, amortizingMonths) : 0);
   let principalSlice = terms.paymentKind === 'differentiated' ? Math.floor(balance / amortizingMonths) : 0;
   let earlyIndex = 0;
   const entries: ScheduleEntry[] = [];
 
   const recalculate = (strategy: EarlyStrategy) => {
+    if (fixedKopeks != null) return;
     if (balance <= 0 || contractMonthsLeft <= 0) return;
     if (strategy === 'reduce_term') return;
     if (terms.paymentKind === 'annuity') {
@@ -105,7 +109,7 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
 
   let installmentIndex = 0;
   let priorPrincipal = 0;
-  const maxInstallments = termMonths + MAX_EXTRA_MONTHS;
+  const maxInstallments = fixedKopeks != null ? 600 : termMonths + MAX_EXTRA_MONTHS;
 
   while (balance > 0 && installmentIndex < maxInstallments) {
     const payDate = toISODate(paymentDateByIndex(first, installmentIndex, paymentDay));
@@ -136,25 +140,43 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
       interest = installmentIndex === 0 && terms.firstInterest != null
         ? rubToKopeks(terms.firstInterest)
         : interestKopeks(interestBase, monthlyRate);
-      if (contractMonthsLeft <= 1) {
+      if (fixedKopeks != null) {
+        if (fixedKopeks >= balance + interest) {
+          principalPart = balance;
+          balance = 0;
+        } else if (fixedKopeks > interest) {
+          principalPart = fixedKopeks - interest;
+          balance -= principalPart;
+        } else {
+          principalPart = 0;
+          balance += interest - fixedKopeks;
+        }
+      } else if (contractMonthsLeft <= 1) {
         principalPart = balance;
+        balance -= principalPart;
+        contractMonthsLeft -= 1;
       } else if (terms.paymentKind === 'annuity') {
         principalPart = Math.min(balance, Math.max(0, paymentKopeks - interest));
         if (principalPart === 0) principalPart = balance;
+        balance -= principalPart;
+        contractMonthsLeft -= 1;
       } else {
         principalPart = Math.min(balance, Math.max(1, principalSlice));
+        balance -= principalPart;
+        contractMonthsLeft -= 1;
       }
-      balance -= principalPart;
-      contractMonthsLeft -= 1;
       priorPrincipal = principalPart;
     }
     installmentIndex += 1;
 
+    const charged = fixedKopeks != null
+      ? Math.min(fixedKopeks, principalPart + interest)
+      : principalPart + interest;
     entries.push({
       id: `installment-${installmentIndex}`,
       date: payDate,
       type: 'installment',
-      amount: kopeksToRub(principalPart + interest),
+      amount: kopeksToRub(charged),
       interest: kopeksToRub(interest),
       principalPart: kopeksToRub(principalPart),
       balanceAfter: kopeksToRub(balance),
@@ -164,9 +186,11 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
       takeEarly(earlyQueue[earlyIndex]);
       earlyIndex += 1;
     }
+
+    if (fixedKopeks != null && installmentIndex >= 12 && fixedKopeks <= interestKopeks(balance, monthlyRate)) break;
   }
 
-  if (balance > 0) {
+  if (balance > 0 && fixedKopeks == null) {
     const interest = interestKopeks(balance, monthlyRate);
     installmentIndex += 1;
     const payDate = toISODate(paymentDateByIndex(first, installmentIndex - 1, paymentDay));
@@ -201,7 +225,7 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
         }
       : null,
     monthsLeft,
-    payoffDate: entries.length > 0 ? entries[entries.length - 1].date : null,
+    payoffDate: balance <= 0 && entries.length > 0 ? entries[entries.length - 1].date : null,
     overpayment,
     progress: principalKopeks <= 0 ? 1 : Math.min(1, Math.max(0, paidPrincipal / kopeksToRub(principalKopeks))),
     closed: currentBalance <= 0,

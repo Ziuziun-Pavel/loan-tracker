@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 
 import { buildPaymentsCalendar, calendarEventCount } from '@domain/calendar';
 import { todayISO } from '@domain/dates';
-import { formatDaysUntil, formatFullDate, formatMoney, formatMonths, plural } from '@domain/format';
+import { formatDaysUntil, formatFullDate, formatMoney, plural } from '@domain/format';
 import { PaymentChart, ShareBar } from '../charts';
 import { pickTextFile, shareTextFile } from '../files';
-import { loanColor, presentLoan } from '../present';
+import { loanColor, presentLoan, termCaption } from '../present';
 import { parseBackup, replaceLoans, useLoans } from '../store';
 
 export function HomeScreen() {
@@ -115,7 +115,7 @@ export function HomeScreen() {
                     <strong>{view.loan.name}</strong>
                     <span className="amount">{formatMoney(view.balance)}</span>
                   </div>
-                  <p className="hint">{view.forecast.closed ? 'Закрыт' : `Ещё ${formatMonths(view.forecast.monthsLeft)}`}</p>
+                  <p className="hint">{termCaption(view.forecast)}</p>
                   <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(view.loan.id) }} /></div>
                   {view.nextDate && view.nextAmount != null ? (
                     <p className="meta">{formatShort(view.nextDate)} · {formatMoney(view.nextAmount)}</p>

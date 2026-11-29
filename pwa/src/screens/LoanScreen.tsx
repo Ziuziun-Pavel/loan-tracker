@@ -8,14 +8,13 @@ import {
   formatFullDate,
   formatInMonth,
   formatMoney,
-  formatMonths,
   formatPercent,
   formatShortDate,
   paymentKindLabel,
   plural,
 } from '@domain/format';
 import { BalanceChart, PaymentChart } from '../charts';
-import { balanceSeries, loanColor, paymentMix, presentLoan } from '../present';
+import { balanceSeries, loanColor, paymentMix, presentLoan, termCaption } from '../present';
 import { deleteEarly, deletePayment, useLoans } from '../store';
 
 export function LoanScreen() {
@@ -46,7 +45,7 @@ export function LoanScreen() {
 
       <p className="eyebrow">{paymentKindLabel(loan.paymentKind)} · {formatPercent(loan.annualRatePercent)}</p>
       <p className="figure">{formatMoney(view.balance)}</p>
-      <p className="sub">{forecast.closed ? 'Закрыт' : `Ещё ${formatMonths(forecast.monthsLeft)}`}</p>
+      <p className="sub">{termCaption(forecast)}</p>
       <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(loan.id) }} /></div>
       {loan.originalPrincipal ? (
         <p className="hint">Выплачено {formatMoney(view.paid)} из {formatMoney(view.origin)}</p>
@@ -59,7 +58,10 @@ export function LoanScreen() {
           <p className="label">Следующий платёж</p>
           <p className="sum">{formatMoney(view.nextAmount)}</p>
           <p className="meta">{formatFullDate(view.nextDate)} · {formatDaysUntil(today, view.nextDate)}</p>
-          {forecast.nextPayment && !bankDiffers ? (
+          {forecast.nextPayment && !bankDiffers && forecast.nextPayment.interest > forecast.nextPayment.amount + 0.009 ? (
+            <p className="meta">проценты {formatMoney(forecast.nextPayment.interest)}, платёж их не покрывает</p>
+          ) : null}
+          {forecast.nextPayment && !bankDiffers && forecast.nextPayment.interest <= forecast.nextPayment.amount + 0.009 ? (
             <p className="meta">проценты {formatMoney(forecast.nextPayment.interest)} · долг {formatMoney(forecast.nextPayment.principalPart)}</p>
           ) : null}
           {bankDiffers && view.calculatedNext != null ? (
