@@ -1,5 +1,5 @@
 import { formatMonths } from '@domain/format';
-import { buildSchedule } from '@domain/schedule';
+import { bankAmountOn, buildSchedule, isUpcoming } from '@domain/schedule';
 import type { Loan, LoanForecast } from '@domain/types';
 
 export function termCaption(forecast: LoanForecast): string {
@@ -29,7 +29,7 @@ export function presentLoan(loan: Loan, today: string): LoanView {
     loan,
     forecast,
     balance,
-    nextAmount: loan.bankNextPayment ?? forecast.nextPayment?.amount ?? null,
+    nextAmount: forecast.nextPayment ? bankAmountOn(loan, forecast.nextPayment.date) ?? forecast.nextPayment.amount : null,
     nextDate: forecast.nextPayment?.date ?? null,
     calculatedNext: forecast.nextPayment?.amount ?? null,
     origin,
@@ -39,7 +39,7 @@ export function presentLoan(loan: Loan, today: string): LoanView {
 }
 
 export function balanceSeries(view: LoanView, today: string): number[] {
-  const future = view.forecast.entries.filter((entry) => entry.type === 'installment' && entry.date >= today);
+  const future = view.forecast.entries.filter((entry) => entry.type === 'installment' && isUpcoming(entry, today));
   const points = [view.balance, ...future.map((entry) => entry.balanceAfter)];
   if (points.length <= 28) return points;
   const step = Math.ceil(points.length / 28);
@@ -48,7 +48,7 @@ export function balanceSeries(view: LoanView, today: string): number[] {
 
 export function paymentMix(view: LoanView, today: string) {
   return view.forecast.entries
-    .filter((entry) => entry.type === 'installment' && entry.date >= today)
+    .filter((entry) => entry.type === 'installment' && isUpcoming(entry, today))
     .slice(0, 8)
     .map((entry) => ({
       label: new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(new Date(`${entry.date}T00:00:00`)).replace('.', ''),

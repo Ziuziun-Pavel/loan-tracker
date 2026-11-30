@@ -1,5 +1,4 @@
 import { router, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,17 +16,13 @@ import { theme } from '@/theme';
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { loans, ready, notificationsAllowed, replaceLoans } = useLoans();
-  const [installed, setInstalled] = useState(false);
   const today = todayISO();
   const rows = sortLoans(loans, today);
   const summary = summarize(rows);
   const remindersOn = loans.some((loan) => loan.remindOnPaymentDay || (loan.remindDaysBefore ?? 0) > 0);
   const onWeb = Platform.OS === 'web';
 
-  useEffect(() => {
-    if (!onWeb) return;
-    setInstalled(isInstalledApp());
-  }, [onWeb]);
+  const installed = onWeb && ready && isInstalledApp();
 
   const saveCopy = async () => {
     try {

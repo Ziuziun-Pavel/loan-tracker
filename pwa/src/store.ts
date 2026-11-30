@@ -3,44 +3,32 @@ import { useSyncExternalStore } from 'react';
 import { createId } from '../../src/id';
 import { buildSchedule } from '@domain/schedule';
 import type { EarlyRepayment, Loan, LoanDraft } from '@domain/types';
-import { starterLoans } from './seed';
+import { loadStoredLoans, parseBackup, STORAGE_KEY } from './storage';
+export { parseBackup } from './storage';
 
-const KEY = 'loans.v10';
-
-function isLoan(value: unknown): value is Loan {
-  if (!value || typeof value !== 'object') return false;
-  const loan = value as Partial<Loan>;
-  return (
-    typeof loan.id === 'string' &&
-    typeof loan.name === 'string' &&
-    typeof loan.principal === 'number' &&
-    Array.isArray(loan.earlyRepayments) &&
-    typeof loan.remindOnPaymentDay === 'boolean'
-  );
+let loans: Loan[] = [];
+export let storageError = '';
+try {
+  loans = loadStoredLoans(localStorage);
+} catch {
+  storageError = 'Не удалось открыть хранилище кредитов. Проверьте свободное место и доступ к данным сайта, затем обновите страницу.';
 }
-
-function read(): Loan[] {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw == null) {
-      const seed = starterLoans();
-      localStorage.setItem(KEY, JSON.stringify(seed));
-      return seed;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isLoan);
-  } catch {
-    return [];
-  }
-}
-
-let loans = read();
 const listeners = new Set<() => void>();
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage || event.key !== STORAGE_KEY || event.newValue === null) return;
+    const stored = parseBackup(event.newValue);
+    if (!stored) return;
+    loans = stored;
+    listeners.forEach((listener) => listener());
+  });
+}
+
 function commit(next: Loan[]) {
+  if (storageError) throw new Error(storageError);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   loans = next;
-  localStorage.setItem(KEY, JSON.stringify(next));
   listeners.forEach((listener) => listener());
 }
 
@@ -55,18 +43,6 @@ function getSnapshot() {
 
 export function useLoans(): Loan[] {
   return useSyncExternalStore(subscribe, getSnapshot);
-}
-
-export function parseBackup(raw: string): Loan[] | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    const next = parsed.filter(isLoan);
-    if (next.length !== parsed.length) return null;
-    return next;
-  } catch {
-    return null;
-  }
 }
 
 export function addLoan(draft: LoanDraft): string {
@@ -107,17 +83,13 @@ export function recordPayment(
     loans.map((loan) => {
       if (loan.id !== loanId) return loan;
       const id = `monthly-${input.date}`;
-      const base = { ...loan, earlyRepayments: loan.earlyRepayments.filter((item) => item.id !== id) };
-      const scheduled = buildSchedule(base, today).nextPayment?.amount ?? input.required;
-      const above = Math.round((input.paid - scheduled) * 100) / 100;
-      const payments = [
-        ...(loan.payments ?? []).filter((item) => item.date !== input.date),
-        { id, date: input.date, required: input.required, paid: input.paid },
-      ];
       const earlyRepayments = loan.earlyRepayments.filter((item) => item.id !== id);
-      if (above > 0) {
-        earlyRepayments.push({ id, date: input.date, amount: above, strategy: 'reduce_term' });
-      }
+      const previous = loan.payments?.find((item) => item.date === input.date);
+      const otherPayments = (loan.payments ?? []).filter((item) => item.date !== input.date);
+      const base = { ...loan, earlyRepayments, payments: otherPayments };
+      const scheduled = buildSchedule(base, input.date).nextPayment?.amount ?? input.required;
+      const paidOn = previous ? previous.paidOn ?? previous.date : today;
+      const payments = [...otherPayments, { ...input, id, paidOn }];
       const minimumPayment = Math.abs(input.required - scheduled) >= 1 ? input.required : undefined;
       return {
         ...loan,

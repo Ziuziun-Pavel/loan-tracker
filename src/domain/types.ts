@@ -13,11 +13,15 @@ export interface EarlyRepayment {
 export interface MonthlyPayment {
   id: string;
   date: string;
+  /** Actual transfer date. Older records only have the contractual due date. */
+  paidOn?: string;
   required: number;
   paid: number;
 }
 
 export interface LoanTerms {
+  /** Bank balances confirmed between installments, in the order they were saved. */
+  balanceCorrections?: BalanceCorrection[];
   principal: number;
   annualRatePercent: number;
   termMonths: number;
@@ -25,6 +29,10 @@ export interface LoanTerms {
   paymentDay: number;
   paymentKind: PaymentKind;
   earlyRepayments: EarlyRepayment[];
+  payments?: MonthlyPayment[];
+  /** One bank quote for a specific due date, independent of the regular installment. */
+  bankNextPayment?: number;
+  bankNextPaymentDate?: string;
   /** Use this date for the first installment when the bank skips the issue month. */
   firstInstallment?: string;
   /** Opening payments that cover interest only, before the annuity starts. */
@@ -53,18 +61,21 @@ export interface Loan extends LoanTerms {
   issuedOn?: string;
   /** Payoff date written in the contract. */
   contractEnd?: string;
-  /** Next installment the bank actually asks for. */
-  bankNextPayment?: number;
   /** Obligatory payment the bank accepts. The schedule can still expect a larger installment. */
   minimumPayment?: number;
-  /** What was actually transferred each month. */
-  payments?: MonthlyPayment[];
   note?: string;
 }
 
 export type LoanDraft = Omit<Loan, 'id' | 'createdAt' | 'updatedAt' | 'earlyRepayments'>;
 
-export type ScheduleEntryType = 'installment' | 'early';
+export interface BalanceCorrection {
+  date: string;
+  amount: number;
+  nextDue: string;
+  includedEarlyIds: string[];
+}
+
+export type ScheduleEntryType = 'installment' | 'early' | 'correction';
 
 export interface ScheduleEntry {
   id: string;
@@ -74,6 +85,7 @@ export interface ScheduleEntry {
   interest: number;
   principalPart: number;
   balanceAfter: number;
+  recorded?: boolean;
   strategy?: EarlyStrategy;
 }
 

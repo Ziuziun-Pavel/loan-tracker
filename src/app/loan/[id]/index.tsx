@@ -16,7 +16,7 @@ import {
   paymentKindLabel,
   plural,
 } from '@/domain/format';
-import { buildSchedule } from '@/domain/schedule';
+import { buildSchedule, isUpcoming } from '@/domain/schedule';
 import type { ScheduleEntry } from '@/domain/types';
 import { useLoans } from '@/loans-context';
 import { theme } from '@/theme';
@@ -54,8 +54,8 @@ export default function LoanDetailScreen() {
 
   const rows =
     mode === 'upcoming'
-      ? forecast.entries.filter((entry) => entry.date >= today)
-      : forecast.entries.filter((entry) => entry.date < today).reverse();
+      ? forecast.entries.filter((entry) => isUpcoming(entry, today))
+      : forecast.entries.filter((entry) => !isUpcoming(entry, today)).reverse();
 
   const confirmDeleteEarly = (repaymentId: string, amount: number) => {
     Alert.alert('Удалить досрочное погашение?', `Сумма ${formatMoney(amount)} пропадёт из графика.`, [
@@ -197,7 +197,7 @@ function ScheduleRow({ entry, today }: { entry: ScheduleEntry; today: string }) 
           {entry.date === today ? ' · сегодня' : ''}
         </Text>
         <Text style={styles.meta}>
-          {entry.type === 'early'
+          {entry.type === 'correction' ? 'Остаток по выписке банка' : entry.type === 'early'
             ? `Досрочно · ${entry.strategy === 'reduce_term' ? 'короче срок' : 'меньше платёж'}`
             : `проценты ${formatMoney(entry.interest)} · долг ${formatMoney(entry.principalPart)}`}
         </Text>

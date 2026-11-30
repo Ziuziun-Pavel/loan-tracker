@@ -1,6 +1,6 @@
 import { parseISODate, paymentDateByIndex, toISODate } from './dates';
 import { buildSchedule } from './schedule';
-import type { LoanForecast, LoanTerms } from './types';
+import type { LoanForecast, LoanTerms, MonthlyPayment } from './types';
 
 const MAX_MONTHS = 720;
 
@@ -89,7 +89,7 @@ export function projectLevelPayment(
   };
 }
 
-export function assessPayment(terms: LoanTerms, required: number, paid: number, today: string): PaymentStory | null {
+export function assessPayment(terms: LoanTerms, required: number, paid: number, today: string, paidOn = today): PaymentStory | null {
   const plan = buildSchedule(terms, today);
   const due = plan.nextPayment;
   if (!due) return null;
@@ -97,18 +97,8 @@ export function assessPayment(terms: LoanTerms, required: number, paid: number, 
   const extraKopeks = rubToKopeks(paid) - rubToKopeks(required);
   const aboveKopeks = rubToKopeks(paid) - rubToKopeks(due.amount);
   const aboveSchedule = aboveKopeks > 0 ? kopeksToRub(aboveKopeks) : 0;
-  const after = aboveSchedule > 0
-    ? buildSchedule(
-        {
-          ...terms,
-          earlyRepayments: [
-            ...terms.earlyRepayments.filter((item) => item.id !== `monthly-${due.date}`),
-            { id: `monthly-${due.date}`, date: due.date, amount: aboveSchedule, strategy: 'reduce_term' },
-          ],
-        },
-        today,
-      )
-    : plan;
+  const payment: MonthlyPayment = { id: `monthly-${due.date}`, date: due.date, paidOn, required, paid };
+  const after = buildSchedule({ ...terms, payments: [...(terms.payments ?? []), payment] }, today);
 
   const kept = projectLevelPayment(plan.balance, terms.annualRatePercent, paid, due.date, terms.paymentDay);
   const minimum = projectLevelPayment(plan.balance, terms.annualRatePercent, required, due.date, terms.paymentDay);

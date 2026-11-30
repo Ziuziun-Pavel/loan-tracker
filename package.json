@@ -21,6 +21,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "tsx": "^4.20.6",
     "typescript": "~6.0.3"
   },
@@ -30,9 +32,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/domain/schedule.test.ts && tsx src/domain/calendar.test.ts && tsx src/domain/payment.test.ts",
+    "test": "tsx src/domain/schedule.test.ts && tsx src/domain/calendar.test.ts && tsx src/domain/payment.test.ts && tsx --tsconfig pwa/tsconfig.json pwa/tests/storage.test.cts",
     "build:web": "expo export --platform web",
-    "build:ios": "npx eas-cli@latest build --platform ios --profile preview"
+    "build:ios": "npx eas-cli@latest build --platform ios --profile preview",
+    "lint": "expo lint"
   },
   "private": true
 }

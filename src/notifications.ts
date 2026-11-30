@@ -1,9 +1,14 @@
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance, IosAuthorizationStatus, SchedulableTriggerInputTypes,
+  cancelAllScheduledNotificationsAsync, getPermissionsAsync, requestPermissionsAsync,
+  scheduleNotificationAsync, setNotificationChannelAsync, setNotificationHandler,
+  type NotificationPermissionsStatus,
+} from 'expo-notifications';
 
 import { addDays, atTime, todayISO } from '@/domain/dates';
 import { formatMoney, plural } from '@/domain/format';
-import { buildSchedule } from '@/domain/schedule';
+import { bankAmountOn, buildSchedule, isUpcoming } from '@/domain/schedule';
 import type { Loan } from '@/domain/types';
 
 const CHANNEL_ID = 'payments';
@@ -11,7 +16,7 @@ const MAX_NOTIFICATIONS = 60;
 const HORIZON = 8;
 
 if (Platform.OS !== 'web') {
-  Notifications.setNotificationHandler({
+  setNotificationHandler({
     handleNotification: async () => ({
       shouldPlaySound: true,
       shouldSetBadge: false,
@@ -28,12 +33,12 @@ function reminderBody(daysBefore: number, amount: number): string {
   return `Через ${daysBefore} ${plural(daysBefore, 'день', 'дня', 'дней')} платёж ${money}`;
 }
 
-function permissionGranted(settings: Notifications.NotificationPermissionsStatus): boolean {
+function permissionGranted(settings: NotificationPermissionsStatus): boolean {
   if (settings.ios) {
     return (
-      settings.ios.status === Notifications.IosAuthorizationStatus.AUTHORIZED ||
-      settings.ios.status === Notifications.IosAuthorizationStatus.PROVISIONAL ||
-      settings.ios.status === Notifications.IosAuthorizationStatus.EPHEMERAL
+      settings.ios.status === IosAuthorizationStatus.AUTHORIZED ||
+      settings.ios.status === IosAuthorizationStatus.PROVISIONAL ||
+      settings.ios.status === IosAuthorizationStatus.EPHEMERAL
     );
   }
   return settings.granted;
@@ -41,16 +46,16 @@ function permissionGranted(settings: Notifications.NotificationPermissionsStatus
 
 async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+  await setNotificationChannelAsync(CHANNEL_ID, {
     name: 'Платежи по кредитам',
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
   });
 }
 
 export async function getNotificationPermission(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
-    const settings = await Notifications.getPermissionsAsync();
+    const settings = await getPermissionsAsync();
     return permissionGranted(settings);
   } catch {
     return false;
@@ -61,9 +66,9 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
     await ensureAndroidChannel();
-    const current = await Notifications.getPermissionsAsync();
+    const current = await getPermissionsAsync();
     if (permissionGranted(current)) return true;
-    const requested = await Notifications.requestPermissionsAsync({
+    const requested = await requestPermissionsAsync({
       ios: { allowAlert: true, allowBadge: false, allowSound: true },
     });
     return permissionGranted(requested);
@@ -75,7 +80,7 @@ export async function ensureNotificationPermission(): Promise<boolean> {
 async function schedule(loans: Loan[]): Promise<void> {
   if (Platform.OS === 'web') return;
   const allowed = await getNotificationPermission();
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  await cancelAllScheduledNotificationsAsync();
   if (!allowed) return;
 
   await ensureAndroidChannel();
@@ -87,20 +92,21 @@ async function schedule(loans: Loan[]): Promise<void> {
     if (!daysBefore && !loan.remindOnPaymentDay) continue;
     const forecast = buildSchedule(loan, today);
     const upcoming = forecast.entries
-      .filter((entry) => entry.type === 'installment' && entry.date >= today)
+      .filter((entry) => entry.type === 'installment' && !entry.recorded && isUpcoming(entry, today))
       .slice(0, HORIZON);
 
     for (const entry of upcoming) {
+      const amount = bankAmountOn(loan, entry.date) ?? entry.amount;
       if (loan.remindOnPaymentDay) {
         const at = atTime(entry.date, 10, 0);
         if (at.getTime() > Date.now()) {
-          planned.push({ at, title: loan.name, body: reminderBody(0, entry.amount) });
+          planned.push({ at, title: loan.name, body: reminderBody(0, amount) });
         }
       }
       if (daysBefore && daysBefore > 0) {
         const at = atTime(addDays(entry.date, -daysBefore), 10, 0);
         if (at.getTime() > Date.now()) {
-          planned.push({ at, title: loan.name, body: reminderBody(daysBefore, entry.amount) });
+          planned.push({ at, title: loan.name, body: reminderBody(daysBefore, amount) });
         }
       }
     }
@@ -109,12 +115,12 @@ async function schedule(loans: Loan[]): Promise<void> {
   planned.sort((a, b) => a.at.getTime() - b.at.getTime());
 
   for (const item of planned.slice(0, MAX_NOTIFICATIONS)) {
-    await Notifications.scheduleNotificationAsync({
+    await scheduleNotificationAsync({
       content: { title: item.title, body: item.body, sound: true },
       trigger:
         Platform.OS === 'android'
-          ? { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.at, channelId: CHANNEL_ID }
-          : { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.at },
+          ? { type: SchedulableTriggerInputTypes.DATE, date: item.at, channelId: CHANNEL_ID }
+          : { type: SchedulableTriggerInputTypes.DATE, date: item.at },
     });
   }
 }

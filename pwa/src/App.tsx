@@ -1,4 +1,5 @@
 import { HashRouter, Route, Routes } from 'react-router-dom';
+import { storageError } from './store';
 
 import { EarlyScreen } from './screens/EarlyScreen';
 import { HomeScreen } from './screens/HomeScreen';
@@ -7,6 +8,7 @@ import { LoanScreen } from './screens/LoanScreen';
 import { PayScreen } from './screens/PayScreen';
 
 export function App() {
+  if (storageError) return <main className="app"><p role="alert">{storageError}</p></main>;
   return (
     <HashRouter>
       <main className="app">

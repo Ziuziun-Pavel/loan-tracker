@@ -34,6 +34,7 @@ export function firstPaymentDate(startISO: string, paymentDay: number): Date {
 }
 
 export function paymentDateByIndex(first: Date, index: number, paymentDay: number): Date {
+  if (index === 0) return new Date(first.getTime());
   return clampDay(first.getFullYear(), first.getMonth() + index, paymentDay);
 }
 

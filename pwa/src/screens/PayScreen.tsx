@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { todayISO } from '@domain/dates';
 import { formatFullDate, formatInMonth, formatMoney, formatMonths, parseDecimal } from '@domain/format';
 import { assessPayment, type PaymentStory } from '@domain/payment';
-import { buildSchedule } from '@domain/schedule';
+import { bankAmountOn, buildSchedule } from '@domain/schedule';
 import { recordPayment, useLoans } from '../store';
 
 export function PayScreen() {
@@ -12,17 +12,26 @@ export function PayScreen() {
   const navigate = useNavigate();
   const loan = useLoans().find((item) => item.id === id);
   const today = todayISO();
+  const [query] = useSearchParams();
+  const savedPayment = loan?.payments?.find((item) => item.date === query.get('date'));
+  const scheduledOn = savedPayment?.date ?? today;
+  const terms = useMemo(() => loan && savedPayment ? {
+    ...loan,
+    payments: loan.payments?.filter((item) => item.id !== savedPayment.id),
+    earlyRepayments: loan.earlyRepayments.filter((item) => item.id !== savedPayment.id),
+  } : loan, [loan, savedPayment]);
   const forecast = useMemo(() => (loan ? buildSchedule(loan, today) : null), [loan, today]);
-  const due = forecast?.nextPayment ?? null;
-  const savedPayment = loan?.payments?.find((item) => item.date === due?.date);
+  const due = savedPayment && terms ? buildSchedule(terms, scheduledOn).nextPayment : forecast?.nextPayment;
   const [requiredText, setRequiredText] = useState(() =>
-    moneyInput(savedPayment?.required ?? loan?.minimumPayment ?? due?.amount ?? 0),
+    moneyInput(savedPayment?.required ?? (loan && due ? bankAmountOn(loan, due.date) : undefined)
+      ?? (due && loan?.minimumPayment != null ? Math.min(loan.minimumPayment, due.amount) : due?.amount) ?? 0),
   );
   const [paidText, setPaidText] = useState(() => (savedPayment ? moneyInput(savedPayment.paid) : ''));
   const [error, setError] = useState('');
   const [done, setDone] = useState<PaymentStory | 'exact' | null>(null);
+  const [balanceBefore, setBalanceBefore] = useState<number | null>(null);
 
-  if (!loan || !forecast || !due) {
+  if (!loan || !forecast || (!due && !done)) {
     return (
       <>
         <header className="top">
@@ -36,23 +45,23 @@ export function PayScreen() {
 
   const required = parseDecimal(requiredText);
   const paid = parseDecimal(paidText);
-  const preview = required != null && paid != null && paid >= required
-    ? assessPayment(loan, required, paid, today)
+  const preview = terms && due && required != null && paid != null && paid >= required
+    ? assessPayment(terms, required, paid, scheduledOn, savedPayment?.paidOn ?? scheduledOn)
     : null;
 
   const save = () => {
+    if (!due) return;
     if (required == null || required <= 0) return setError('Впишите обязательный платёж');
     if (paid == null || paid <= 0) return setError('Впишите, сколько внесли');
     if (paid + 0.001 < required) return setError('Внесённая сумма меньше обязательной');
-    recordPayment(loan.id, { date: due.date, required, paid }, today);
-    const story = assessPayment(
-      { ...loan, earlyRepayments: loan.earlyRepayments.filter((item) => item.id !== `monthly-${due.date}`) },
-      required,
-      paid,
-      today,
-    );
+    try {
+      recordPayment(loan.id, { date: due.date, required, paid }, today);
+    } catch {
+      return setError('Не удалось сохранить платёж. Проверьте доступ к хранилищу и повторите попытку.');
+    }
     setError('');
-    setDone(story && story.extra > 0 ? story : 'exact');
+    setBalanceBefore(forecast.balance);
+    setDone(preview && preview.extra > 0 ? preview : 'exact');
   };
 
   if (done === 'exact') {
@@ -65,7 +74,8 @@ export function PayScreen() {
         <section className="letter">
           <div className="success-mark" aria-hidden="true">✓</div>
           <h2>Платёж записан</h2>
-          <p>Обязательная сумма внесена. Срок тот же: закрытие {forecast.payoffDate ? formatInMonth(forecast.payoffDate) : 'по графику'}.</p>
+          <p>Остаток до платежа: {formatMoney(balanceBefore ?? forecast.balance)}. Сейчас: <strong>{formatMoney(forecast.balance)}</strong>.</p>
+          <p>{forecast.closed ? 'Кредит погашен.' : 'Обязательная сумма внесена.'}</p>
         </section>
         <button className="btn" type="button" onClick={() => navigate(`/loan/${loan.id}`)}>К кредиту</button>
       </>
@@ -80,11 +90,13 @@ export function PayScreen() {
           <h1>{loan.name}</h1>
         </header>
         <Letter name={loan.name} story={done} />
+        <p>Остаток до платежа: {formatMoney(balanceBefore ?? forecast.balance)}. Сейчас: <strong>{formatMoney(forecast.balance)}</strong>.</p>
         <button className="btn" type="button" onClick={() => navigate(`/loan/${loan.id}`)}>К кредиту</button>
       </>
     );
   }
 
+  if (!due) return null;
   return (
     <>
       <header className="top">
@@ -122,7 +134,7 @@ export function PayScreen() {
 function Preview({ preview, paid, required }: { preview: PaymentStory | null; paid: number | null; required: number | null }) {
   if (required == null || paid == null) return <p className="hint">Впишите обе суммы. Досрочным считается всё, что выше обязательного.</p>;
   if (paid + 0.001 < required) return <p className="error">Меньше обязательного на {formatMoney(required - paid)}</p>;
-  if (!preview || preview.extra <= 0) return <p className="hint">Это ровно обязательный платёж. Срок не изменится.</p>;
+  if (!preview || preview.extra <= 0) return <p className="hint">Это ровно обязательный платёж.</p>;
   return (
     <div className="preview">
       <strong>Досрочно {formatMoney(preview.extra)}</strong>
@@ -146,7 +158,6 @@ function Letter({ name, story }: { name: string; story: PaymentStory }) {
   const scheduleMoved = story.aboveSchedule > 0
     && story.after.payoffDate != null
     && story.after.payoffDate !== story.plan.payoffDate;
-  const scheduleSame = story.aboveSchedule <= 0 && story.paid + 0.5 < story.scheduled && story.plan.payoffDate;
 
   return (
     <section className="letter">
@@ -176,11 +187,6 @@ function Letter({ name, story }: { name: string; story: PaymentStory }) {
         <p>
           В графике сверх расчётных {formatMoney(story.scheduled)} уже лежит {formatMoney(story.aboveSchedule)}.
           Закрытие сдвинулось на {formatInMonth(story.after.payoffDate)}.
-        </p>
-      ) : null}
-      {scheduleSame && story.plan.payoffDate ? (
-        <p>
-          Платёж по графику сейчас {formatMoney(story.scheduled)}. Внесённая сумма его не превышает, поэтому дата в графике остаётся {formatInMonth(story.plan.payoffDate)}.
         </p>
       ) : null}
     </section>

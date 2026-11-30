@@ -1,7 +1,18 @@
 import { firstPaymentDate, isISODate, parseISODate, paymentDateByIndex, toISODate } from './dates';
-import type { EarlyRepayment, EarlyStrategy, LoanForecast, LoanTerms, ScheduleEntry } from './types';
+import type { BalanceCorrection, EarlyRepayment, EarlyStrategy, LoanForecast, LoanTerms, ScheduleEntry } from './types';
 
 const MAX_EXTRA_MONTHS = 36;
+
+export function isUpcoming(entry: ScheduleEntry, today: string): boolean {
+  return entry.date > today || (entry.date === today && entry.type === 'installment' && !entry.recorded);
+}
+
+export function bankAmountOn(terms: LoanTerms, date: string): number | undefined {
+  if (terms.bankNextPayment == null) return undefined;
+  const quotedDate = terms.bankNextPaymentDate ?? terms.firstInstallment
+    ?? toISODate(firstPaymentDate(terms.startDate, terms.paymentDay));
+  return quotedDate === date ? terms.bankNextPayment : undefined;
+}
 
 function rubToKopeks(rub: number): number {
   return Math.round(rub * 100);
@@ -44,7 +55,7 @@ function emptyForecast(principal: number): LoanForecast {
  * day is applied after the regular installment. "Reduce payment" keeps the remaining
  * term and recalculates the installment. "Reduce term" keeps the installment.
  */
-export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
+function buildInstallments(terms: LoanTerms, today: string): LoanForecast {
   const principalKopeks = rubToKopeks(terms.principal);
   if (!isISODate(terms.startDate) || !isISODate(today) || principalKopeks <= 0) {
     return emptyForecast(Number.isFinite(terms.principal) ? terms.principal : 0);
@@ -64,7 +75,12 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
     ? parseISODate(terms.firstInstallment)
     : firstPaymentDate(terms.startDate, paymentDay);
 
+  const payments = new Map((terms.payments ?? []).map((payment) => [payment.date, payment]));
+  const lastPaymentDate = [...payments.keys()].sort().at(-1) ?? '';
+  // Older versions also stored the excess from a monthly transfer as an early repayment.
+  const paymentIds = new Set((terms.payments ?? []).map((payment) => payment.id));
   const earlyQueue = terms.earlyRepayments
+    .filter((item) => !paymentIds.has(item.id))
     .filter((item) => item.amount > 0 && isISODate(item.date) && item.date >= terms.startDate)
     .slice()
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -112,9 +128,12 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
   const maxInstallments = fixedKopeks != null ? 600 : termMonths + MAX_EXTRA_MONTHS;
 
   while (balance > 0 && installmentIndex < maxInstallments) {
-    const payDate = toISODate(paymentDateByIndex(first, installmentIndex, paymentDay));
+    const dueDate = toISODate(paymentDateByIndex(first, installmentIndex, paymentDay));
+    const actual = payments.get(dueDate);
+    const payDate = actual?.paidOn ?? dueDate;
 
-    while (earlyIndex < earlyQueue.length && earlyQueue[earlyIndex].date < payDate) {
+    while (earlyIndex < earlyQueue.length && (earlyQueue[earlyIndex].date < payDate ||
+      (!actual && payDate <= today && earlyQueue[earlyIndex].date === payDate))) {
       takeEarly(earlyQueue[earlyIndex]);
       earlyIndex += 1;
     }
@@ -123,59 +142,44 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
 
     const inGrace = installmentIndex < graceMonths;
     const bridge = !inGrace && installmentIndex === graceMonths ? terms.firstAnnuity : undefined;
-    let interest: number;
+    const rate = inGrace ? graceMonthly : monthlyRate;
+    const interestBase = balance + (!inGrace && terms.interestLagPayments ? priorPrincipal : 0);
+    let interest = interestKopeks(interestBase, rate);
+    if (installmentIndex === 0 && terms.firstInterest != null) interest = rubToKopeks(terms.firstInterest);
+    if (bridge) interest = rubToKopeks(bridge.interest);
     let principalPart: number;
-    if (inGrace) {
-      interest = installmentIndex === 0 && terms.firstInterest != null
-        ? rubToKopeks(terms.firstInterest)
-        : interestKopeks(balance, graceMonthly);
+    let charged: number;
+    if (actual || (!inGrace && !bridge && fixedKopeks != null)) {
+      const transfer = actual ? rubToKopeks(actual.paid) : fixedKopeks!;
+      charged = Math.min(balance + interest, transfer);
+      principalPart = Math.max(0, charged - interest);
+      balance += interest - charged;
+    } else if (inGrace) {
       principalPart = 0;
-    } else if (bridge) {
-      interest = rubToKopeks(bridge.interest);
-      principalPart = Math.min(balance, rubToKopeks(bridge.principal));
-      balance -= principalPart;
-      contractMonthsLeft -= 1;
+      charged = interest;
     } else {
-      const interestBase = balance + (terms.interestLagPayments ? priorPrincipal : 0);
-      interest = installmentIndex === 0 && terms.firstInterest != null
-        ? rubToKopeks(terms.firstInterest)
-        : interestKopeks(interestBase, monthlyRate);
-      if (fixedKopeks != null) {
-        if (fixedKopeks >= balance + interest) {
-          principalPart = balance;
-          balance = 0;
-        } else if (fixedKopeks > interest) {
-          principalPart = fixedKopeks - interest;
-          balance -= principalPart;
-        } else {
-          principalPart = 0;
-          balance += interest - fixedKopeks;
-        }
+      if (bridge) {
+        principalPart = Math.min(balance, rubToKopeks(bridge.principal));
       } else if (contractMonthsLeft <= 1) {
         principalPart = balance;
-        balance -= principalPart;
-        contractMonthsLeft -= 1;
       } else if (terms.paymentKind === 'annuity') {
         principalPart = Math.min(balance, Math.max(0, paymentKopeks - interest));
         if (principalPart === 0) principalPart = balance;
-        balance -= principalPart;
-        contractMonthsLeft -= 1;
       } else {
         principalPart = Math.min(balance, Math.max(1, principalSlice));
-        balance -= principalPart;
-        contractMonthsLeft -= 1;
       }
-      priorPrincipal = principalPart;
+      charged = principalPart + interest;
+      balance -= principalPart;
     }
+    if (!inGrace) contractMonthsLeft -= 1;
+    // Legacy bridge terms use their explicit breakdown for just that period.
+    if (actual || (!inGrace && !bridge)) priorPrincipal = principalPart;
     installmentIndex += 1;
-
-    const charged = fixedKopeks != null
-      ? Math.min(fixedKopeks, principalPart + interest)
-      : principalPart + interest;
     entries.push({
       id: `installment-${installmentIndex}`,
       date: payDate,
       type: 'installment',
+      recorded: Boolean(actual),
       amount: kopeksToRub(charged),
       interest: kopeksToRub(interest),
       principalPart: kopeksToRub(principalPart),
@@ -187,7 +191,9 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
       earlyIndex += 1;
     }
 
-    if (fixedKopeks != null && installmentIndex >= 12 && fixedKopeks <= interestKopeks(balance, monthlyRate)) break;
+    if (fixedKopeks != null && installmentIndex >= 12 && dueDate > today &&
+      earlyIndex === earlyQueue.length && lastPaymentDate <= dueDate &&
+      fixedKopeks <= interestKopeks(balance, monthlyRate)) break;
   }
 
   if (balance > 0 && fixedKopeks == null) {
@@ -206,10 +212,11 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
     balance = 0;
   }
 
-  const past = entries.filter((entry) => entry.date < today);
+  const past = entries.filter((entry) => !isUpcoming(entry, today));
   const currentBalance = past.length > 0 ? past[past.length - 1].balanceAfter : kopeksToRub(principalKopeks);
-  const next = entries.find((entry) => entry.type === 'installment' && entry.date >= today);
-  const monthsLeft = entries.filter((entry) => entry.type === 'installment' && entry.date >= today).length;
+  const upcoming = entries.filter((entry) => entry.type === 'installment' && !entry.recorded && isUpcoming(entry, today));
+  const next = upcoming[0];
+  const monthsLeft = upcoming.length;
   const overpayment = entries.reduce((sum, entry) => sum + entry.interest, 0);
   const paidPrincipal = Math.max(0, kopeksToRub(principalKopeks) - currentBalance);
 
@@ -229,5 +236,57 @@ export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
     overpayment,
     progress: principalKopeks <= 0 ? 1 : Math.min(1, Math.max(0, paidPrincipal / kopeksToRub(principalKopeks))),
     closed: currentBalance <= 0,
+  };
+}
+
+export function confirmBalance(terms: LoanTerms, amount: number, date: string): BalanceCorrection[] {
+  if (!Number.isSafeInteger(rubToKopeks(amount)) || amount < 0) throw new Error('Некорректный остаток');
+  const forecast = buildSchedule(terms, date);
+  const lastPaidDue = (terms.payments ?? []).reduce((last, item) =>
+    (item.paidOn ?? item.date) <= date && item.date > last ? item.date : last, date);
+  const nextDue = forecast.nextPayment?.date ?? toISODate(firstPaymentDate(lastPaidDue, terms.paymentDay));
+  return [...(terms.balanceCorrections ?? []), {
+    date, amount: kopeksToRub(rubToKopeks(amount)), nextDue,
+    includedEarlyIds: terms.earlyRepayments.filter((item) => item.date === date).map((item) => item.id),
+  }];
+}
+
+export function buildSchedule(terms: LoanTerms, today: string): LoanForecast {
+  const corrections = terms.balanceCorrections?.filter((item) => item.date <= today);
+  if (!corrections?.length) return buildInstallments(terms, today);
+
+  let segment = terms;
+  const history: ScheduleEntry[] = [];
+  for (const [index, check] of corrections.entries()) {
+    const included = new Set(check.includedEarlyIds);
+    const before = (item: EarlyRepayment) => item.date < check.date ||
+      (item.date === check.date && included.has(item.id));
+    const previous = buildInstallments({
+      ...segment,
+      payments: segment.payments?.filter((item) => item.date < check.nextDue),
+      earlyRepayments: segment.earlyRepayments.filter(before),
+    }, check.date);
+    const settled = previous.entries.filter((entry) => !isUpcoming(entry, check.date));
+    const installments = settled.filter((entry) => entry.type === 'installment').length;
+    history.push(...settled.map((entry) => ({ ...entry, id: `period-${index}-${entry.id}` })));
+    history.push({ id: `correction-${index}`, date: check.date, type: 'correction', amount: check.amount,
+      interest: 0, principalPart: 0, balanceAfter: check.amount });
+    const grace = segment.interestOnlyMonths ?? 0;
+    segment = {
+      ...segment, principal: check.amount, startDate: check.date, firstInstallment: check.nextDue,
+      termMonths: Math.max(1, segment.termMonths - installments),
+      interestOnlyMonths: Math.max(0, grace - installments),
+      firstInterest: installments === 0 ? segment.firstInterest : undefined,
+      firstAnnuity: installments <= grace ? segment.firstAnnuity : undefined,
+      payments: segment.payments?.filter((item) => item.date >= check.nextDue),
+      earlyRepayments: segment.earlyRepayments.filter((item) => !before(item)),
+    };
+  }
+  const forecast = buildInstallments(segment, today);
+  return {
+    ...forecast, entries: [...history, ...forecast.entries],
+    progress: terms.principal > 0 ? Math.min(1, Math.max(0, 1 - forecast.balance / terms.principal)) : forecast.progress,
+    overpayment: history.reduce((sum, entry) => sum + entry.interest, forecast.overpayment),
+    payoffDate: forecast.payoffDate ?? (forecast.closed ? history[history.length - 1].date : null),
   };
 }

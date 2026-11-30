@@ -1,4 +1,5 @@
-import { buildSchedule } from './schedule';
+import { formatMoney } from './format';
+import { bankAmountOn, buildSchedule, isUpcoming } from './schedule';
 import type { Loan } from './types';
 
 const PER_LOAN = 18;
@@ -22,11 +23,6 @@ function localStamp(isoDate: string): string {
   return `${isoDate.replace(/-/g, '')}T100000`;
 }
 
-function moneyLabel(amount: number): string {
-  const rounded = Math.round(amount);
-  return `${rounded.toLocaleString('ru-RU')} ₽`;
-}
-
 export function buildPaymentsCalendar(loans: Loan[], today: string, now = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const events: string[] = [];
@@ -34,12 +30,16 @@ export function buildPaymentsCalendar(loans: Loan[], today: string, now = new Da
   for (const loan of loans) {
     const forecast = buildSchedule(loan, today);
     const upcoming = forecast.entries
-      .filter((entry) => entry.type === 'installment' && entry.date >= today)
+      .filter((entry) => entry.type === 'installment' && !entry.recorded && isUpcoming(entry, today))
       .slice(0, PER_LOAN);
 
     for (const entry of upcoming) {
-      const summary = `${loan.name}: ${moneyLabel(entry.amount)}`;
-      const description = `Платёж по кредиту «${loan.name}». Проценты ${moneyLabel(entry.interest)}, долг ${moneyLabel(entry.principalPart)}.`;
+      const amount = bankAmountOn(loan, entry.date) ?? entry.amount;
+      const summary = `${loan.name}: ${formatMoney(amount)}`;
+      let description = `Платёж по кредиту «${loan.name}».`;
+      if (amount === entry.amount) {
+        description += ` Проценты ${formatMoney(entry.interest)}, долг ${formatMoney(entry.principalPart)}.`;
+      }
       const alarms: string[] = [];
       if (loan.remindOnPaymentDay) {
         alarms.push('BEGIN:VALARM', 'TRIGGER:PT0S', 'ACTION:DISPLAY', `DESCRIPTION:${escapeText(summary)}`, 'END:VALARM');

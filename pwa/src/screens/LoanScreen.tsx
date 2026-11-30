@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { todayISO } from '@domain/dates';
+import { confirmBalance, isUpcoming } from '@domain/schedule';
 import {
   earlyStrategyLabel,
   formatDaysUntil,
@@ -12,10 +13,11 @@ import {
   formatShortDate,
   paymentKindLabel,
   plural,
+  parseDecimal,
 } from '@domain/format';
 import { BalanceChart, PaymentChart } from '../charts';
 import { balanceSeries, loanColor, paymentMix, presentLoan, termCaption } from '../present';
-import { deleteEarly, deletePayment, useLoans } from '../store';
+import { deleteEarly, deletePayment, updateLoan, useLoans } from '../store';
 
 export function LoanScreen() {
   const { id } = useParams();
@@ -23,17 +25,18 @@ export function LoanScreen() {
   const loan = useLoans().find((item) => item.id === id);
   const [mode, setMode] = useState<'upcoming' | 'history'>('upcoming');
   const [showAll, setShowAll] = useState(false);
+  const [balanceText, setBalanceText] = useState<string | null>(null);
+  const [balanceError, setBalanceError] = useState('');
   if (!loan) return <p className="hint">Кредит не найден</p>;
 
   const today = todayISO();
   const view = presentLoan(loan, today);
   const forecast = view.forecast;
   const rows = mode === 'upcoming'
-    ? forecast.entries.filter((entry) => entry.date >= today)
-    : forecast.entries.filter((entry) => entry.date < today).reverse();
+    ? forecast.entries.filter((entry) => isUpcoming(entry, today))
+    : forecast.entries.filter((entry) => !isUpcoming(entry, today)).reverse();
   const visible = showAll ? rows : rows.slice(0, 6);
-  const bankDiffers = loan.bankNextPayment != null && view.calculatedNext != null
-    && Math.abs(loan.bankNextPayment - view.calculatedNext) >= 1;
+  const bankDiffers = view.nextAmount !== view.calculatedNext;
 
   return (
     <>
@@ -45,6 +48,35 @@ export function LoanScreen() {
 
       <p className="eyebrow">{paymentKindLabel(loan.paymentKind)} · {formatPercent(loan.annualRatePercent)}</p>
       <p className="figure">{formatMoney(view.balance)}</p>
+      {balanceText === null ? (
+        <button className="text-btn" type="button" onClick={() => {
+          setBalanceText(String(view.balance).replace('.', ','));
+          setBalanceError('');
+        }}>Изменить остаток</button>
+      ) : (
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          const amount = parseDecimal(balanceText);
+          if (amount == null || !/^\d+([.,]\d{1,2})?$/.test(balanceText.replace(/\s/g, '')) ||
+            !Number.isSafeInteger(Math.round(amount * 100))) {
+            setBalanceError('Введите остаток в Br с точностью до копейки');
+            return;
+          }
+          try {
+            if (amount !== view.balance) updateLoan({ ...loan, balanceCorrections: confirmBalance(loan, amount, today) });
+            setBalanceText(null);
+          } catch {
+            setBalanceError('Не удалось сохранить остаток. Повторите попытку.');
+          }
+        }}>
+          <label className="field"><span>Остаток по банку, Br</span>
+            <input autoFocus inputMode="decimal" value={balanceText} onChange={(e) => setBalanceText(e.target.value)} />
+          </label>
+          {balanceError && <p role="alert" className="error">{balanceError}</p>}
+          <button className="btn" type="submit">Сохранить остаток</button>
+          <button className="text-btn" type="button" onClick={() => setBalanceText(null)}>Отмена</button>
+        </form>
+      )}
       <p className="sub">{termCaption(forecast)}</p>
       <div className="track"><span style={{ width: `${Math.round(view.progress * 100)}%`, background: loanColor(loan.id) }} /></div>
       {loan.originalPrincipal ? (
@@ -84,21 +116,23 @@ export function LoanScreen() {
         ) : null}
         {loan.issuedOn ? <div className="fact"><span>Оформлен</span><b>{formatInMonth(loan.issuedOn)}</b></div> : null}
         {loan.contractEnd ? <div className="fact"><span>По договору до</span><b>{formatInMonth(loan.contractEnd)}</b></div> : null}
-        <div className="fact"><span>Переплата впереди</span><b>{formatMoney(forecast.entries.filter((entry) => entry.date >= today).reduce((sum, entry) => sum + entry.interest, 0))}</b></div>
+        <div className="fact"><span>Переплата впереди</span><b>{formatMoney(forecast.entries.filter((entry) => isUpcoming(entry, today)).reduce((sum, entry) => sum + entry.interest, 0))}</b></div>
         <div className="fact"><span>День платежа</span><b>{loan.paymentDay === 31 ? 'последний' : loan.paymentDay}</b></div>
         <div className="fact"><span>Напоминание</span><b>{reminderText(loan.remindDaysBefore, loan.remindOnPaymentDay)}</b></div>
-        {loan.note ? <p className="note-block">{loan.note}</p> : null}
+        {loan.note ? <p className="note-block">{loan.id === 'kitchen' || loan.id === 'apartment'
+          ? `Данные на ${formatShortDate(loan.startDate)}. ` : ''}{loan.note}</p> : null}
         <Link className="row-link" to={`/loan/${loan.id}/pay`}>Внести ежемесячный платёж <span>›</span></Link>
         <Link className="row-link" to={`/loan/${loan.id}/early`}>Крупное досрочное <span>›</span></Link>
         {(loan.payments ?? []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)).map((item) => (
           <div className="line" key={item.id}>
             <div>
-              <strong>{formatShortDate(item.date)} · внесено {formatMoney(item.paid)}</strong>
+              <strong>{formatShortDate(item.paidOn ?? item.date)} · внесено {formatMoney(item.paid)}</strong>
               <p className="hint">
                 обязательный {formatMoney(item.required)}
                 {item.paid - item.required > 0.009 ? ` · досрочно ${formatMoney(item.paid - item.required)}` : ''}
               </p>
             </div>
+            <Link className="text-btn" to={`/loan/${loan.id}/pay?date=${item.date}`}>Изменить</Link>
             <button className="ghost" type="button" onClick={() => deletePayment(loan.id, item.id)}>Удалить</button>
           </div>
         ))}
@@ -127,7 +161,7 @@ export function LoanScreen() {
                 {entry.date === today ? <span className="tag">сегодня</span> : null}
               </strong>
               <p className="hint">
-                {entry.type === 'early'
+                {entry.type === 'correction' ? 'Остаток по выписке банка' : entry.type === 'early'
                   ? `Досрочно · ${entry.strategy === 'reduce_term' ? 'короче срок' : 'меньше платёж'}`
                   : `проценты ${formatMoney(entry.interest)} · долг ${formatMoney(entry.principalPart)}`}
               </p>

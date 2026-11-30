@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { buildSchedule } from '@domain/schedule';
-import { todayISO } from '@domain/dates';
+import { bankAmountOn, buildSchedule } from '@domain/schedule';
+import { isISODate, todayISO } from '@domain/dates';
 import {
   formatFullDate,
   formatInMonth,
@@ -41,20 +41,21 @@ export function LoanFormScreen() {
       return null;
     }
     const termMonths = Math.round(yearCount) * 12 + Math.round(monthCount);
-    if (termMonths < 1) return null;
-    return buildSchedule(
-      {
-        principal: amount,
-        annualRatePercent: annualRate,
-        termMonths,
-        startDate,
-        paymentDay: Math.round(day),
-        paymentKind,
-        earlyRepayments: existing?.earlyRepayments ?? [],
-      },
-      todayISO(),
-    );
-  }, [existing?.earlyRepayments, months, paymentDay, paymentKind, principal, rate, startDate, years]);
+    if (termMonths < 1 || termMonths > 600 || !isISODate(startDate)) return null;
+    const terms = {
+      ...existing,
+      principal: Math.round(amount * 100) / 100,
+      annualRatePercent: Math.round(annualRate * 100) / 100,
+      termMonths,
+      startDate,
+      paymentDay: Math.round(day),
+      paymentKind,
+      earlyRepayments: existing?.earlyRepayments ?? [],
+    };
+    const forecast = buildSchedule(terms, todayISO());
+    const due = forecast.nextPayment;
+    return { ...forecast, nextPayment: due && { ...due, amount: bankAmountOn(terms, due.date) ?? due.amount } };
+  }, [existing, months, paymentDay, paymentKind, principal, rate, startDate, years]);
 
   if (id && !existing) return <p className="hint">Кредит не найден</p>;
 
@@ -67,6 +68,7 @@ export function LoanFormScreen() {
     const days = parseDecimal(remindDays);
     const termMonths = yearCount != null && monthCount != null ? Math.round(yearCount) * 12 + Math.round(monthCount) : 0;
     if (!name.trim()) return setError('Укажите название');
+    if (!isISODate(startDate)) return setError('Укажите дату выдачи');
     if (amount == null || amount <= 0) return setError('Сумма должна быть больше нуля');
     if (annualRate == null || annualRate < 0 || annualRate > 100) return setError('Ставка от 0 до 100');
     if (termMonths < 1 || termMonths > 600) return setError('Срок от 1 месяца до 50 лет');

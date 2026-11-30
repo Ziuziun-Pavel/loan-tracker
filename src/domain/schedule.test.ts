@@ -207,4 +207,24 @@ assert.equal(apartmentNow.payoffDate, null);
 assert.ok(apartmentNow.entries[0].balanceAfter > 111161.7);
 assert.ok(apartmentNow.entries.every((entry) => entry.type !== 'installment' || entry.amount <= 1408.14));
 
+const account = terms({ principal: 1000, annualRatePercent: 0, termMonths: 2, firstInstallment: '2026-01-20' });
+const transfer = { id: 'monthly-2026-01-20', date: '2026-01-20', required: 200, paid: 200 };
+assert.equal(buildSchedule(account, '2026-01-20').nextPayment?.date, '2026-01-20');
+const partial = { ...account, payments: [transfer] };
+assert.equal(buildSchedule(partial, '2026-01-20').balance, 800);
+assert.equal(buildSchedule(partial, '2026-01-21').balance, 800);
+assert.equal(buildSchedule(partial, '2026-01-20').nextPayment?.date, '2026-02-15');
+assert.equal(buildSchedule({ ...partial, payments: [{ ...transfer, paidOn: '2026-01-18' }] }, '2026-01-18').balance, 800);
+const legacyExtra = { id: transfer.id, date: transfer.date, amount: 100, strategy: 'reduce_term' as const };
+const legacy = { ...account, payments: [{ ...transfer, paid: 600 }], earlyRepayments: [legacyExtra] };
+assert.equal(buildSchedule(legacy, transfer.date).balance, 400);
+const smallPayment = { ...account, annualRatePercent: 12, payments: [{ ...transfer, paid: 5 }] };
+assert.equal(buildSchedule(smallPayment, transfer.date).balance, 1005);
+for (const day of ['2026-01-07', transfer.date]) {
+  const repaid = { ...account, earlyRepayments: [{ ...legacyExtra, id: 'payoff', date: day, amount: 1000 }] };
+  const atPayoff = buildSchedule(repaid, day);
+  assert.equal(atPayoff.balance, 0);
+  assert.equal(atPayoff.closed, true);
+  assert.equal(atPayoff.nextPayment, null);
+}
 console.log('schedule tests passed');
